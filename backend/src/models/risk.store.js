@@ -162,5 +162,18 @@ export const RiskStore = {
     RiskModel.deleteOne({ id }).catch(() => {});
     return true;
   },
+
+  hydrateFromMongo: async () => {
+    try {
+      const docs = await RiskModel.find().sort({ createdAt: -1 }).lean();
+      if (docs && docs.length > 0) {
+        risksCache = docs.map(({ _id, __v, ...rest }) => rest);
+        saveRisks(risksCache);
+        console.log(`[Database] Hydrated ${risksCache.length} risks from MongoDB Atlas.`);
+      }
+    } catch (err) {
+      console.warn('[Database] Risk hydration skipped:', err.message);
+    }
+  },
 };
 

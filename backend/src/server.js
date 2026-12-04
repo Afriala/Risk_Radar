@@ -12,14 +12,15 @@ import assetRoutes from './routes/asset.routes.js';
 import riskRoutes from './routes/risk.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import { connectDB, getDbStatus } from './config/db.js';
+import { UserStore } from './models/user.store.js';
+import { AssetStore } from './models/asset.store.js';
+import { RiskStore } from './models/risk.store.js';
+import { AuditStore } from './models/audit.store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../.env') });
 dotenv.config();
-
-// Connect to MongoDB Atlas (Graceful Hybrid Cloud / File-fallback)
-connectDB();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -74,10 +75,25 @@ app.use((err, req, res, next) => {
   res.status(500).json({ success: false, message: 'Internal server error.' });
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`===============================================`);
-  console.log(`🛡️  RiskRadar Backend API running on http://${HOST}:${PORT}`);
-  console.log(`📡 Health Check: http://${HOST}:${PORT}/api/health`);
-  console.log(`🔐 Module 1 Endpoints: /api/auth & /api/users`);
-  console.log(`===============================================`);
-});
+const startServer = async () => {
+  // Connect to MongoDB Atlas and hydrate in-memory stores before accepting requests
+  const dbConnected = await connectDB();
+  if (dbConnected) {
+    await Promise.all([
+      UserStore.hydrateFromMongo(),
+      AssetStore.hydrateFromMongo(),
+      RiskStore.hydrateFromMongo(),
+      AuditStore.hydrateFromMongo(),
+    ]);
+  }
+
+  app.listen(PORT, HOST, () => {
+    console.log(`===============================================`);
+    console.log(`🛡️  RiskRadar Backend API running on http://${HOST}:${PORT}`);
+    console.log(`📡 Health Check: http://${HOST}:${PORT}/api/health`);
+    console.log(`🔐 Module 1 Endpoints: /api/auth & /api/users`);
+    console.log(`===============================================`);
+  });
+};
+
+startServer();

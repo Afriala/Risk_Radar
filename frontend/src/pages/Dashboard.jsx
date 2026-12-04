@@ -772,7 +772,9 @@ export default function Dashboard() {
         }
         if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
         if (user?.role === 'Analyst') fetchMyLogs();
-      }).catch(() => { });
+      }).catch((err) => {
+        showFeedback(err?.message || 'Failed to save asset update to server.', 'error');
+      });
       showFeedback(`Asset '${editingAsset.id}' updated successfully!`, 'success');
       setEditingAsset(null);
     } else {
@@ -795,7 +797,10 @@ export default function Dashboard() {
         }
         if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
         if (user?.role === 'Analyst') fetchMyLogs();
-      }).catch(() => { });
+      }).catch((err) => {
+        setAssets((prev) => prev.filter((a) => a.id !== tempId));
+        showFeedback(err?.message || 'Failed to save asset to database.', 'error');
+      });
       showFeedback(`Asset '${newAsset.id}: ${newAsset.name}' registered to inventory!`, 'success');
     }
 
@@ -820,7 +825,9 @@ export default function Dashboard() {
     assetApi.deleteAsset(assetId).then(() => {
       if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
       if (user?.role === 'Analyst') fetchMyLogs();
-    }).catch(() => { });
+    }).catch((err) => {
+      showFeedback(err?.message || 'Failed to delete asset from database.', 'error');
+    });
     showFeedback(`Asset '${assetId}: ${assetName}' decommissioned and purged.`, 'info');
   };
 
@@ -850,7 +857,9 @@ export default function Dashboard() {
       }
       if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
       if (user?.role === 'Analyst') fetchMyLogs();
-    }).catch(() => { });
+    }).catch((err) => {
+      showFeedback(err?.message || 'Failed to update risk stage on server.', 'error');
+    });
   };
 
   const handleAddThreat = (e) => {
@@ -886,7 +895,10 @@ export default function Dashboard() {
       }
       if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
       if (user?.role === 'Analyst') fetchMyLogs();
-    }).catch(() => { });
+    }).catch((err) => {
+      setThreats((prev) => prev.filter((t) => t.id !== tempRiskId));
+      showFeedback(err?.message || 'Failed to save risk to database.', 'error');
+    });
     setShowAddThreatModal(false);
     setNewThreatTitle('');
     setNewThreatCve('');
@@ -898,7 +910,9 @@ export default function Dashboard() {
     riskApi.deleteRisk(threatId).then(() => {
       if (user?.role === 'Admin' || user?.role === 'Auditor') fetchLogs();
       if (user?.role === 'Analyst') fetchMyLogs();
-    }).catch(() => { });
+    }).catch((err) => {
+      showFeedback(err?.message || 'Failed to delete risk from database.', 'error');
+    });
     showFeedback(`Risk '${threatId}' removed from register.`, 'info');
   };
 

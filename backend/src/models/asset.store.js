@@ -101,5 +101,18 @@ export const AssetStore = {
     AssetModel.deleteOne({ id }).catch(() => {});
     return true;
   },
+
+  hydrateFromMongo: async () => {
+    try {
+      const docs = await AssetModel.find().sort({ createdAt: -1 }).lean();
+      if (docs && docs.length > 0) {
+        assetsCache = docs.map(({ _id, __v, ...rest }) => rest);
+        saveAssets(assetsCache);
+        console.log(`[Database] Hydrated ${assetsCache.length} assets from MongoDB Atlas.`);
+      }
+    } catch (err) {
+      console.warn('[Database] Asset hydration skipped:', err.message);
+    }
+  },
 };
 

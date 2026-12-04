@@ -97,5 +97,18 @@ export const AuditStore = {
     AuditModel.create(newEntry).catch(() => {});
     return newEntry;
   },
+
+  hydrateFromMongo: async () => {
+    try {
+      const docs = await AuditModel.find().sort({ timestamp: -1 }).limit(200).lean();
+      if (docs && docs.length > 0) {
+        const ordered = docs.reverse().map(({ _id, __v, ...rest }) => rest);
+        saveLogs(ordered);
+        console.log(`[Database] Hydrated ${ordered.length} audit logs from MongoDB Atlas.`);
+      }
+    } catch (err) {
+      console.warn('[Database] Audit log hydration skipped:', err.message);
+    }
+  },
 };
 

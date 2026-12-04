@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
+import { UserModel } from './mongodb/user.schema.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,6 +112,7 @@ export const UserStore = {
     };
     users.push(newUser);
     saveUsers(users);
+    UserModel.findOneAndUpdate({ id: newUser.id }, newUser, { upsert: true }).catch(() => {});
     return newUser;
   },
 
@@ -121,6 +123,7 @@ export const UserStore = {
     user.passwordHash = newPasswordHash;
     user.updatedAt = new Date().toISOString();
     saveUsers(users);
+    UserModel.findOneAndUpdate({ id: user.id }, { passwordHash: newPasswordHash, updatedAt: user.updatedAt }).catch(() => {});
     return user;
   },
 
@@ -136,6 +139,7 @@ export const UserStore = {
     };
 
     saveUsers(users);
+    UserModel.findOneAndUpdate({ id }, users[index], { upsert: true }).catch(() => {});
     return users[index];
   },
 
@@ -145,7 +149,21 @@ export const UserStore = {
     if (index === -1) return false;
     const removed = users.splice(index, 1)[0];
     saveUsers(users);
+    UserModel.deleteOne({ id }).catch(() => {});
     return removed;
+  },
+
+  hydrateFromMongo: async () => {
+    try {
+      const docs = await UserModel.find().lean();
+      if (docs && docs.length > 0) {
+        const cleaned = docs.map(({ _id, __v, ...rest }) => rest);
+        saveUsers(cleaned);
+        console.log(`[Database] Hydrated ${cleaned.length} users from MongoDB Atlas.`);
+      }
+    } catch (err) {
+      console.warn('[Database] User hydration skipped:', err.message);
+    }
   },
 };
 
