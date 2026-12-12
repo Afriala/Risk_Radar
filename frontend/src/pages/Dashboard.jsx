@@ -4,7 +4,7 @@
 // Fully Connected Modules 1, 2, and 3 with Real-time State & Live Calculations
 // Roles: Admin, Analyst, Executive, Auditor
 
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { userApi } from '../api/user.api';
@@ -143,8 +143,8 @@ export default function Dashboard() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  // Navigation & View State
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'users' | 'assets' | 'risks' | 'heatmap' | 'audit'
+  // Navigation & Scrollable Section State
+  const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'users' | 'assets' | 'risks' | 'heatmap' | 'audit'
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPeriod, setFilterPeriod] = useState('All Risks');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -157,16 +157,16 @@ export default function Dashboard() {
   const isAuditor = userRole === 'Auditor';
 
   useEffect(() => {
-    if (isAnalyst && activeTab === 'users') {
-      setActiveTab('overview');
+    if (isAnalyst && activeSection === 'users') {
+      setActiveSection('overview');
     }
-    if (isExecutive && (activeTab === 'users' || activeTab === 'assets' || activeTab === 'risks' || activeTab === 'audit')) {
-      setActiveTab('overview');
+    if (isExecutive && (activeSection === 'users' || activeSection === 'assets' || activeSection === 'risks' || activeSection === 'audit')) {
+      setActiveSection('overview');
     }
-    if (isAuditor && (activeTab === 'users' || activeTab === 'assets')) {
-      setActiveTab('overview');
+    if (isAuditor && (activeSection === 'users' || activeSection === 'assets')) {
+      setActiveSection('overview');
     }
-  }, [isAnalyst, isExecutive, isAuditor, activeTab]);
+  }, [isAnalyst, isExecutive, isAuditor, activeSection]);
 
   // Executive Board Briefing Studio & Section Selection
   const [showBriefingModal, setShowBriefingModal] = useState(false);
@@ -540,7 +540,10 @@ export default function Dashboard() {
   // ==========================================
   const [auditSearch, setAuditSearch] = useState('');
   const [auditFilterAction, setAuditFilterAction] = useState('All');
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const scrollContainerRef = useRef(null);
+  const isProgrammaticScrollRef = useRef(false);
+  const scrollTimeoutRef = useRef(null);
 
   const INVITE_CODE = 'RR-ORG-2026';
 
@@ -1341,11 +1344,66 @@ export default function Dashboard() {
     { id: 'audit', label: isAnalyst ? 'Recent Activity' : 'Audit Logs', icon: FileCheck2, roles: ['Admin', 'Analyst', 'Auditor'] },
   ];
 
-  const allowedMenuItems = allMenuItems.filter((item) =>
-    item.roles.includes(userRole)
+  const allowedMenuItems = useMemo(
+    () => allMenuItems.filter((item) => item.roles.includes(userRole)),
+    [userRole, isAnalyst, isAuditor, totalAssetsCount, activeOpenRisksCount]
   );
 
-  const currentTabObj = allMenuItems.find((m) => m.id === activeTab) || allMenuItems[0];
+  const currentTabObj = allowedMenuItems.find((m) => m.id === activeSection) || allowedMenuItems[0] || allMenuItems[0];
+
+  const scrollToSection = useCallback((sectionId) => {
+    setActiveSection(sectionId);
+    setMobileNavOpen(false);
+    isProgrammaticScrollRef.current = true;
+    if (scrollTimeoutRef.current) {
+      clearTimeout(scrollTimeoutRef.current);
+    }
+    scrollTimeoutRef.current = setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 750);
+
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const handleScroll = () => {
+      if (isProgrammaticScrollRef.current || allowedMenuItems.length === 0) return;
+
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 24) {
+        setActiveSection(allowedMenuItems[allowedMenuItems.length - 1].id);
+        return;
+      }
+
+      const containerTop = container.getBoundingClientRect().top;
+      let currentId = allowedMenuItems[0].id;
+      for (const item of allowedMenuItems) {
+        const el = document.getElementById(item.id);
+        if (!el) continue;
+        const offsetTop = el.getBoundingClientRect().top - containerTop;
+        if (offsetTop <= 140) {
+          currentId = item.id;
+        }
+      }
+      setActiveSection(currentId);
+    };
+
+    container.addEventListener('scroll', handleScroll, { passive: true });
+    return () => container.removeEventListener('scroll', handleScroll);
+  }, [allowedMenuItems]);
 
   const userDisplayName = user?.name
     ? (user.name.includes('(') ? user.name : `${user.name} (${user.role || (isExecutive ? 'Executive' : isAuditor ? 'Auditor' : isAnalyst ? 'Analyst' : 'Admin')})`)
@@ -1358,64 +1416,57 @@ export default function Dashboard() {
           : 'Mahabubur Rahman (Admin)';
 
   return (
-    <div className="flex h-screen w-full bg-slate-50 text-slate-900 font-sans antialiased overflow-hidden overflow-x-hidden">
+    <div
+      ref={scrollContainerRef}
+      className="h-screen w-full bg-slate-50 text-slate-900 font-sans antialiased overflow-y-auto overflow-x-hidden flex flex-col"
+    >
 
       {/* ========================================================= */}
-      {/* 1. LEFT SIDEBAR (EXACT MATCH TO REFERENCE DESIGN)         */}
+      {/* 1. STICKY HORIZONTAL TOP NAVIGATION BAR (RBAC-FILTERED)   */}
       {/* ========================================================= */}
-      <aside className="hidden lg:flex w-64 bg-white border-r border-slate-200 flex-col justify-between shrink-0 z-30 select-none">
-        <div>
-          {/* Logo Brand Header */}
-          <div className="h-20 px-5 border-b border-slate-100 flex items-center">
-            <Link
-              to="/"
-              className="flex items-center shrink-0 transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer py-1"
-            >
-              <img
-                src="/riskradar-logo.jpg"
-                alt="RiskRadar - See the Risk. Secure the Future."
-                className="h-11 sm:h-12 w-auto max-w-[200px] object-contain rounded-xl bg-white px-2.5 py-1 shadow-2xs border border-slate-200  transition"
-              />
-            </Link>
-          </div>
+      <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs shrink-0 select-none">
+        <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3">
+          {/* Left: RiskRadar Logo */}
+          <Link
+            to="/"
+            className="flex items-center shrink-0 transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer py-1"
+          >
+            <img
+              src="/riskradar-logo.jpg"
+              alt="RiskRadar - See the Risk. Secure the Future."
+              className="h-10 sm:h-12 w-auto max-w-[180px] object-contain rounded-xl bg-white px-2.5 py-1 shadow-2xs border border-slate-200 transition"
+            />
+          </Link>
 
-          {/* Navigation Links */}
-          <nav className="p-4 space-y-1.5">
+          {/* Center: Horizontal Navigation Links (Filtered by RBAC Role) */}
+          <nav aria-label="Dashboard sections" className="hidden lg:flex items-center justify-center gap-1 xl:gap-1.5 flex-1 min-w-0 px-2">
             {allowedMenuItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id;
+              const isActive = activeSection === item.id;
               return (
                 <button
                   key={item.id}
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    if (item.id !== 'risks') {
-                      setSelectedCellFilter(null);
-                      setSelectedAssetFilter(null);
-                    }
-                  }}
                   type="button"
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer text-left relative ${isActive
-                      ? 'bg-slate-100 text-slate-900 font-extrabold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
+                  onClick={() => scrollToSection(item.id)}
+                  className={`flex items-center gap-2 px-3 xl:px-3.5 py-2 rounded-xl text-xs transition cursor-pointer whitespace-nowrap border ${
+                    isActive
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-bold shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 border-transparent font-semibold'
+                  }`}
                 >
-                  {isActive && (
-                    <span className="absolute left-0 top-2 bottom-2 w-1 bg-emerald-700 rounded-r-full"></span>
-                  )}
-                  <div className="flex items-center gap-3">
-                    <Icon
-                      className={`w-4 h-4 ${isActive ? 'text-emerald-700' : 'text-slate-400 group-hover:text-slate-600'
-                        }`}
-                    />
-                    <span>{item.label}</span>
-                  </div>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-emerald-700' : 'text-slate-400'
+                    }`}
+                  />
+                  <span>{item.label}</span>
                   {item.badge && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${isActive
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono font-bold leading-none ${
+                        isActive
+                          ? 'bg-white text-emerald-700 border border-emerald-200'
                           : 'bg-slate-100 text-slate-600'
-                        }`}
+                      }`}
                     >
                       {item.badge}
                     </span>
@@ -1424,153 +1475,18 @@ export default function Dashboard() {
               );
             })}
           </nav>
-        </div>
-      </aside>
 
-      {/* Mobile Sidebar Slide-Over Drawer (< lg) */}
-      {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
-            onClick={() => setMobileSidebarOpen(false)}
-          />
-          {/* Drawer Panel */}
-          <div className="fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-xl flex flex-col justify-between animate-in slide-in-from-left duration-200">
-            <div>
-              {/* Mobile Drawer Header with Close Button */}
-              <div className="h-20 px-5 border-b border-slate-100 flex items-center justify-between">
-                <Link
-                  to="/"
-                  onClick={() => setMobileSidebarOpen(false)}
-                  className="flex items-center shrink-0 cursor-pointer py-1"
-                >
-                  <img
-                    src="/riskradar-logo.jpg"
-                    alt="RiskRadar"
-                    className="h-14 w-auto object-contain rounded-lg px-2 py-1 shadow-2xs border border-slate-200"
-                  />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setMobileSidebarOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
-                  aria-label="Close navigation menu"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Mobile Navigation Links */}
-              <nav className="p-3 space-y-1">
-                {allowedMenuItems.map((item) => {
-                  const IconComponent = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMobileSidebarOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                        isActive
-                          ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/60 shadow-2xs'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <IconComponent
-                          className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-emerald-700' : 'text-slate-400'
-                          }`}
-                        />
-                        <span>{item.label}</span>
-                      </div>
-                      {item.badge && (
-                        <span
-                          className={`text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* 2. MAIN WORKSPACE AREA (TOP HEADER + DYNAMIC CONTENT)    */}
-      {/* ========================================================= */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden overflow-x-hidden bg-slate-50">
-
-        {/* Top Header Bar (Breadcrumb, Search & Quick Profile) */}
-        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4 shrink-0">
-          {/* Hamburger (Mobile) + Breadcrumb Left */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition cursor-pointer shrink-0"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm min-w-0">
-              <span className="font-semibold text-slate-400 hidden sm:inline">Dashboard</span>
-              <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-bold text-slate-800 truncate">{currentTabObj.label}</span>
-            {selectedAssetFilter && (
-              <span className="ml-1 sm:ml-2 px-2 py-0.5 rounded-full text-xs font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold flex items-center gap-1 shrink-0">
-                Asset: <span className="max-w-[80px] sm:max-w-none truncate">{selectedAssetFilter}</span>
-                <button onClick={() => setSelectedAssetFilter(null)} className="hover:text-red-600 cursor-pointer">×</button>
-              </span>
-            )}
-            {selectedCellFilter && (
-              <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold flex items-center gap-1 shrink-0">
-                L{selectedCellFilter.likelihood}×I{selectedCellFilter.impact}
-                <button onClick={() => setSelectedCellFilter(null)} className="hover:text-red-600 cursor-pointer">×</button>
-              </span>
-            )}
-            </div>
-          </div>
-
-          {/* Search Bar Center (Matches Reference Image) */}
-          <div className="relative hidden md:block max-w-md w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search risks, assets..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition shadow-2xs"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* User Identity Right */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Right: User Identity + Logout + Mobile Toggle */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <Link
               to="/profile"
               title="Open User Profile & Security"
-              className="text-right hidden sm:block hover:opacity-80 transition cursor-pointer"
+              className="text-right hidden sm:flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl hover:bg-slate-50 transition cursor-pointer"
             >
-              <span className="block text-xs font-bold text-slate-900 leading-tight hover:text-emerald-700 transition">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <span className="block text-xs font-bold text-slate-900 leading-tight hover:text-emerald-700 transition max-w-[180px] xl:max-w-none truncate">
                 {userDisplayName}
               </span>
             </Link>
@@ -1585,52 +1501,151 @@ export default function Dashboard() {
             </Link>
 
             <button
+              type="button"
               onClick={async () => {
                 await logout();
                 navigate('/');
               }}
               title="Logout"
-              className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 text-slate-600 flex items-center justify-center transition shadow-2xs cursor-pointer"
+              aria-label="Logout"
+              className="flex items-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-600 text-xs font-bold transition shadow-2xs cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
+              <span className="hidden xl:inline">Logout</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              className="lg:hidden w-9 h-9 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center transition cursor-pointer"
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+            >
+              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
-        </header>
+        </div>
 
-        {/* Dynamic Toast Feedback Pill */}
-        {adminFeedback && (
-          <div className="px-6 sm:px-8 pt-3">
-            <div
-              className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between shadow-xs transition-all ${adminFeedback.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : adminFeedback.type === 'error'
-                    ? 'bg-rose-50 text-rose-800 border-rose-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-            >
-              <div className="flex items-center gap-2">
-                {adminFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                )}
-                <span>{adminFeedback.text}</span>
-              </div>
-              <button onClick={() => setAdminFeedback(null)} className="hover:opacity-75 cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+        {/* Mobile / Tablet Navigation Dropdown (< lg) */}
+        {mobileNavOpen && (
+          <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 shadow-md">
+            <nav aria-label="Mobile dashboard sections" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {allowedMenuItems.map((item) => {
+                const IconComponent = item.icon;
+                const isActive = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => scrollToSection(item.id)}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      isActive
+                        ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/80 shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <IconComponent
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </div>
+                    {item.badge && (
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
+                          isActive
+                            ? 'bg-white text-emerald-700 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         )}
+      </header>
 
-        {/* Scrollable View Content */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-6">
+      {/* Dynamic Toast Feedback Pill (Floating for Scrollable View) */}
+      {adminFeedback && (
+        <div className="fixed top-20 sm:top-24 right-4 sm:right-8 z-50 w-[calc(100%-2rem)] max-w-md pointer-events-auto">
+          <div
+            className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between shadow-md transition-all ${adminFeedback.type === 'success'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : adminFeedback.type === 'error'
+                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+          >
+            <div className="flex items-center gap-2">
+              {adminFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{adminFeedback.text}</span>
+            </div>
+            <button onClick={() => setAdminFeedback(null)} className="hover:opacity-75 cursor-pointer ml-2 shrink-0">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 1: OVERVIEW / SOC OPERATIONS OVERVIEW                    */}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
+      {/* ========================================================= */}
+      {/* 2. SCROLLABLE WORKSPACE CONTENT (ALL AUTHORIZED SECTIONS) */}
+      {/* ========================================================= */}
+      <main className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10 flex-1">
+
+        {/* Workspace Breadcrumb, Active Filters & Global Search */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs">
+          <div className="flex items-center flex-wrap gap-2 text-xs sm:text-sm min-w-0">
+            <span className="font-semibold text-slate-400">Dashboard</span>
+            <span className="text-slate-300">/</span>
+            <span className="font-bold text-slate-800 truncate">{currentTabObj.label}</span>
+            {selectedAssetFilter && (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-xs font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold flex items-center gap-1 shrink-0">
+                Asset: <span className="max-w-[100px] sm:max-w-none truncate">{selectedAssetFilter}</span>
+                <button onClick={() => setSelectedAssetFilter(null)} className="hover:text-red-600 cursor-pointer">×</button>
+              </span>
+            )}
+            {selectedCellFilter && (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-xs font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold flex items-center gap-1 shrink-0">
+                L{selectedCellFilter.likelihood}×I{selectedCellFilter.impact}
+                <button onClick={() => setSelectedCellFilter(null)} className="hover:text-red-600 cursor-pointer">×</button>
+              </span>
+            )}
+          </div>
+
+          <div className="relative w-full md:max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search risks, assets..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 1: OVERVIEW / SOC OPERATIONS OVERVIEW                */}
+        {/* ------------------------------------------------------------- */}
+        <section id="overview" className="scroll-mt-20 space-y-6">
               {/* Header Title + Actions */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -1748,7 +1763,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('audit')}
+                    onClick={() => scrollToSection('audit')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-slate-500">Audit Logs</div>
@@ -1761,7 +1776,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('risks')}
+                    onClick={() => scrollToSection('risks')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-slate-500">Resolved Risks</div>
@@ -1776,7 +1791,7 @@ export default function Dashboard() {
               ) : isExecutive ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div
-                    onClick={() => setActiveTab('heatmap')}
+                    onClick={() => scrollToSection('heatmap')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer group"
                   >
                     <div className="text-xs font-bold text-slate-500">Enterprise Risk Score</div>
@@ -1812,7 +1827,7 @@ export default function Dashboard() {
               ) : isAnalyst ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div
-                    onClick={() => setActiveTab('risks')}
+                    onClick={() => scrollToSection('risks')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-slate-500">Open Threats</div>
@@ -1825,7 +1840,7 @@ export default function Dashboard() {
                   <div
                     onClick={() => {
                       setRiskSeverityFilter('Critical');
-                      setActiveTab('risks');
+                      scrollToSection('risks');
                     }}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-rose-300 transition cursor-pointer"
                   >
@@ -1837,7 +1852,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('assets')}
+                    onClick={() => scrollToSection('assets')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-blue-300 transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-slate-500">Monitored Assets</div>
@@ -1848,7 +1863,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('risks')}
+                    onClick={() => scrollToSection('risks')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-slate-500">Mitigated This Week</div>
@@ -1863,7 +1878,7 @@ export default function Dashboard() {
                   <div
                     onClick={() => {
                       setRiskStatusFilter('Active');
-                      setActiveTab('risks');
+                      scrollToSection('risks');
                     }}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer group"
                   >
@@ -1879,7 +1894,7 @@ export default function Dashboard() {
                   <div
                     onClick={() => {
                       setRiskSeverityFilter('Critical');
-                      setActiveTab('risks');
+                      scrollToSection('risks');
                     }}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-rose-300 transition cursor-pointer group"
                   >
@@ -1896,7 +1911,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('heatmap')}
+                    onClick={() => scrollToSection('heatmap')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-emerald-300 transition cursor-pointer group"
                   >
                     <div className="text-xs font-bold text-slate-500">Security Posture</div>
@@ -1912,7 +1927,7 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    onClick={() => setActiveTab('assets')}
+                    onClick={() => scrollToSection('assets')}
                     className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs hover:border-blue-300 transition cursor-pointer group"
                   >
                     <div className="text-xs font-bold text-slate-500">Monitored Assets</div>
@@ -1946,7 +1961,7 @@ export default function Dashboard() {
                       <span>Request SOC Threat Briefing</span>
                     </button>
                     <button
-                      onClick={() => setActiveTab('heatmap')}
+                      onClick={() => scrollToSection('heatmap')}
                       className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
                     >
                       <FileCheck2 className="w-4 h-4 text-slate-500" />
@@ -2007,7 +2022,7 @@ export default function Dashboard() {
                     <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                       <h3 className="text-sm font-semibold text-slate-800">Recent Verified Audit Events</h3>
                       <button
-                        onClick={() => setActiveTab('audit')}
+                        onClick={() => scrollToSection('audit')}
                         className="text-xs font-bold text-emerald-700 hover:text-emerald-800 transition cursor-pointer"
                       >
                         View All Trail →
@@ -2348,7 +2363,7 @@ export default function Dashboard() {
                                   onClick={() => {
                                     if (count > 0) {
                                       setSelectedCellFilter({ likelihood: row, impact: col });
-                                      setActiveTab('risks');
+                                      scrollToSection('risks');
                                     }
                                   }}
                                   className={`rounded-md flex items-center justify-center text-xs font-bold transition cursor-pointer relative shadow-2xs ${cellBg} hover:scale-105`}
@@ -2380,14 +2395,13 @@ export default function Dashboard() {
                   </div>
                 </div>
               )}
-            </div>
-          )}
+        </section>
 
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 2: USERS & RBAC                                          */}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'users' && isAdmin && (
-            <div className="space-y-6">
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 2: USERS & RBAC                                       */}
+        {/* ------------------------------------------------------------- */}
+        {isAdmin && (
+          <section id="users" className="scroll-mt-20 space-y-6 pt-8 border-t border-slate-200/80">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
                 <div>
                   <h2 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2.5">
@@ -2554,14 +2568,14 @@ export default function Dashboard() {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+          </section>
+        )}
 
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 3: ENTERPRISE ASSET INVENTORY (MATCHES IMAGE 1 EXACTLY)   */}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'assets' && (
-            <div className="space-y-6">
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 3: ENTERPRISE ASSET INVENTORY                         */}
+        {/* ------------------------------------------------------------- */}
+        {(isAdmin || isAnalyst) && (
+          <section id="assets" className="scroll-mt-20 space-y-6 pt-8 border-t border-slate-200/80">
               {/* Header Title + Action Button */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -2734,7 +2748,7 @@ export default function Dashboard() {
                                   type="button"
                                   onClick={() => {
                                     setSelectedAssetFilter(a.id);
-                                    setActiveTab('risks');
+                                    scrollToSection('risks');
                                   }}
                                   className="text-emerald-700 font-bold hover:underline cursor-pointer flex items-center gap-1"
                                 >
@@ -2773,14 +2787,15 @@ export default function Dashboard() {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+          </section>
+        )}
 
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 4: RISK REGISTER & LIFECYCLE WORKFLOW                    */}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'risks' && (
-            isAuditor ? (
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 4: RISK REGISTER & LIFECYCLE WORKFLOW                 */}
+        {/* ------------------------------------------------------------- */}
+        {!isExecutive && (
+          <section id="risks" className="scroll-mt-20 pt-8 border-t border-slate-200/80">
+            {isAuditor ? (
               /* AUDITOR VIEW: Risk Register (Read-Only Audit View - Image 2) */
               <div className="space-y-6">
                 {/* Header Title + Actions */}
@@ -3086,7 +3101,7 @@ export default function Dashboard() {
                                   type="button"
                                   onClick={() => {
                                     setSearchQuery(risk.assetId);
-                                    setActiveTab('assets');
+                                    scrollToSection('assets');
                                   }}
                                   className="hover:text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
                                 >
@@ -3250,14 +3265,15 @@ export default function Dashboard() {
                 </div>
               )}
             </div>
-            )
-          )}
+            )}
+          </section>
+        )}
 
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 5: AUTOMATED RISK SCORING & 5x5 HEATMAP (EXACT TO IMAGE 2)*/}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'heatmap' && (
-            isAuditor ? (
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 5: AUTOMATED RISK SCORING & 5x5 HEATMAP               */}
+        {/* ------------------------------------------------------------- */}
+        <section id="heatmap" className="scroll-mt-20 pt-8 border-t border-slate-200/80">
+          {isAuditor ? (
               /* AUDITOR VIEW: Risk Scoring Verification & 5x5 Matrix (Image 4) */
               <div className="space-y-6">
                 {/* Header Title + Action Buttons */}
@@ -4011,15 +4027,15 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
-            )
-          )}
+            )}
+        </section>
 
-          {/* ------------------------------------------------------------- */}
-          {/* ------------------------------------------------------------- */}
-          {/* TAB 6: SECURITY AUDIT TRAIL & PROFILE (MATCHES ROLE)         */}
-          {/* ------------------------------------------------------------- */}
-          {activeTab === 'audit' && (
-            isAuditor ? (
+        {/* ------------------------------------------------------------- */}
+        {/* SECTION 6: SECURITY AUDIT TRAIL & PROFILE                     */}
+        {/* ------------------------------------------------------------- */}
+        {!isExecutive && (
+          <section id="audit" className="scroll-mt-20 pt-8 border-t border-slate-200/80">
+            {isAuditor ? (
               /* AUDITOR VIEW: Audit Logs */
               <div className="space-y-6">
                 {/* Header Title + Action Button */}
@@ -4293,12 +4309,11 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
-            )
-          )}
+            )}
+          </section>
+        )}
 
-
-        </main>
-      </div>
+      </main>
 
       {/* ========================================================= */}
       {/* 3. MODALS (REGISTER IT ASSET, LOG RISK, PROVISION, PASS)  */}
